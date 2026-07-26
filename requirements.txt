@@ -1,3 +1,7 @@
-textual>=8.0.0
-pysnmp>=7.0.0
-pysmi>=1.0.0
+# Direct dependencies (pinned for reproducible / offline installs).
+# For a full transitive lock usable offline, see requirements-lock.txt
+# and scripts/make_offline_bundle.sh.
+
+textual==8.2.8
+pysnmp==7.1.27
+pysmi==2.0.0

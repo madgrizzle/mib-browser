@@ -26,10 +26,18 @@ from textual.widgets.option_list import Option
 from textual.widgets.tree import TreeNode
 
 from mib_browser.clipboard import copy_text as system_copy_text
+from mib_browser.host_policy import (
+    HostPolicy,
+    check_snmp_target,
+    is_broad_walk_oid,
+    load_host_policy,
+)
 from mib_browser.mib_store import MibNodeInfo, MibStore
 from mib_browser.results_table import ResultsTable
 from mib_browser.snmp_client import SnmpClient
 from mib_browser.splitters import HorizontalSplitHandle, VerticalSplitHandle
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _detail_markup(node: MibNodeInfo) -> Text:
@@ -182,11 +190,66 @@ class SearchScreen(ModalScreen[Optional[str]]):
         self.dismiss(None)
 
 
+class ConfirmWalkScreen(ModalScreen[bool]):
+    """Confirm a potentially heavy SNMP WALK before it runs."""
+
+    BINDINGS = [
+        Binding("escape", "no", "Cancel", show=True),
+        Binding("enter", "yes", "Confirm", show=True),
+        Binding("y", "yes", "Confirm", show=False),
+        Binding("n", "no", "Cancel", show=False),
+    ]
+
+    def __init__(self, host: str, oid: str, *, broad: bool) -> None:
+        super().__init__()
+        self._host = host
+        self._oid = oid
+        self._broad = broad
+
+    def compose(self) -> ComposeResult:
+        title = "Confirm broad SNMP WALK" if self._broad else "Confirm SNMP WALK"
+        warn = (
+            "This OID is a high root (e.g. 1 / 1.3 / 1.3.6). "
+            "Walking it can generate many requests and load the agent."
+            if self._broad
+            else "A WALK may send many SNMP requests to this host."
+        )
+        with Vertical(id="confirm_walk_dialog"):
+            yield Label(title, id="confirm_title")
+            yield Label(warn, id="confirm_warn")
+            yield Label(f"Host: {self._host}", id="confirm_host")
+            yield Label(f"OID:  {self._oid}", id="confirm_oid")
+            yield Label(
+                "Read-only: GET/WALK only — this app never sends SNMP SET.",
+                id="confirm_readonly",
+            )
+            with Horizontal(id="confirm_buttons"):
+                yield Button("Walk", variant="success", id="confirm_yes")
+                yield Button("Cancel", id="confirm_no")
+
+    def on_mount(self) -> None:
+        self.query_one("#confirm_no", Button).focus()
+
+    @on(Button.Pressed, "#confirm_yes")
+    def _yes_btn(self) -> None:
+        self.dismiss(True)
+
+    @on(Button.Pressed, "#confirm_no")
+    def _no_btn(self) -> None:
+        self.dismiss(False)
+
+    def action_yes(self) -> None:
+        self.dismiss(True)
+
+    def action_no(self) -> None:
+        self.dismiss(False)
+
+
 class MibBrowserApp(App[None]):
     """ASCII console MIB browser with mouse support."""
 
     TITLE = "MIB Browser"
-    SUB_TITLE = "SNMP OID explorer"
+    SUB_TITLE = "Read-only · GET/WALK only · no SNMP SET"
     CSS_PATH = "app.tcss"
     BINDINGS = [
         Binding("q", "quit", "Quit", show=True),
@@ -208,11 +271,17 @@ class MibBrowserApp(App[None]):
         super().__init__()
         self.store = MibStore()
         self.snmp = SnmpClient()
+        self.host_policy: HostPolicy = load_host_policy(PROJECT_ROOT)
         self._selected: Optional[MibNodeInfo] = None
         self._node_index: dict[str, TreeNode] = {}
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
+        yield Static(
+            " READ-ONLY — SNMP GET/WALK only · never SET · "
+            "public Internet targets blocked · allowlist: mib_browser.conf",
+            id="safety_banner",
+        )
         with Horizontal(id="main"):
             with Vertical(id="left_pane"):
                 yield Static(
@@ -282,8 +351,10 @@ class MibBrowserApp(App[None]):
         self.call_after_refresh(self._bootstrap)
 
     def _bootstrap(self) -> None:
+        # Reload policy in case config appeared after start
+        self.host_policy = load_host_policy(PROJECT_ROOT)
         # Local project mibs/ if present
-        local_mibs = Path(__file__).resolve().parent.parent / "mibs"
+        local_mibs = PROJECT_ROOT / "mibs"
         if local_mibs.is_dir():
             self.store.add_mib_source(local_mibs)
             mib_suffixes = {".mib", ".txt", ".my"}
@@ -300,10 +371,14 @@ class MibBrowserApp(App[None]):
         n = len(self.store.nodes)
         mods = ", ".join(loaded[:6])
         extra = f" +{len(loaded) - 6} more" if len(loaded) > 6 else ""
-        self.set_status(
+        policy_note = self.host_policy.describe()
+        status = (
             f"Loaded {n} OID nodes from {len(loaded)} modules ({mods}{extra}). "
-            f"Drag splitters to resize · G/W for GET/WALK"
+            f"Read-only. Allowlist: {policy_note}"
         )
+        if self.host_policy.errors:
+            status += " · " + "; ".join(self.host_policy.errors)
+        self.set_status(status)
         tree.focus()
 
     def set_status(self, message: str) -> None:
@@ -465,11 +540,25 @@ class MibBrowserApp(App[None]):
     def _btn_copy_all(self) -> None:
         self.action_copy_all_results()
 
+    def _guard_target(self, host: str) -> bool:
+        """Return True if host is allowed; update status and block otherwise.
+
+        Never includes community strings in status messages.
+        """
+        ok, message = check_snmp_target(host, self.host_policy)
+        if not ok:
+            self.set_status(f"Blocked: {message}")
+            return False
+        return True
+
     def action_snmp_get(self) -> None:
         params = self._target_params()
         if not params["oid"]:
             self.set_status("No OID selected — pick a node or enter an OID.")
             return
+        if not self._guard_target(params["host"]):
+            return
+        # Status shows host + OID only — never the community string.
         self.set_status(f"GET {params['oid']} @ {params['host']}…")
         self._run_get(params)
 
@@ -483,11 +572,30 @@ class MibBrowserApp(App[None]):
         if oid.endswith(".0") and self._selected and self._selected.kind == "MibScalar":
             oid = oid[:-2]
             params = {**params, "oid": oid}
-        self.set_status(f"WALK {params['oid']} @ {params['host']}…")
-        self._run_walk(params)
+        if not self._guard_target(params["host"]):
+            return
+
+        broad = is_broad_walk_oid(params["oid"])
+
+        def _after_confirm(confirmed: bool | None) -> None:
+            if not confirmed:
+                self.set_status("WALK cancelled.")
+                return
+            self.set_status(f"WALK {params['oid']} @ {params['host']}…")
+            self._run_walk(params)
+
+        self.push_screen(
+            ConfirmWalkScreen(params["host"], params["oid"], broad=broad),
+            _after_confirm,
+        )
 
     @work(exclusive=True, group="snmp")
     async def _run_get(self, params: dict) -> None:
+        # Re-check policy in the worker (host field could change).
+        ok, message = check_snmp_target(params["host"], self.host_policy)
+        if not ok:
+            self.set_status(f"Blocked: {message}")
+            return
         result = await self.snmp.get(
             params["host"],
             params["oid"],
@@ -503,12 +611,17 @@ class MibBrowserApp(App[None]):
 
     @work(exclusive=True, group="snmp")
     async def _run_walk(self, params: dict) -> None:
+        ok, message = check_snmp_target(params["host"], self.host_policy)
+        if not ok:
+            self.set_status(f"Blocked: {message}")
+            return
         result = await self.snmp.walk(
             params["host"],
             params["oid"],
             community=params["community"],
             port=params["port"],
             version=params["version"],
+            pace_seconds=0.05,
         )
         if not result.ok:
             self.set_status(f"WALK failed: {result.message}")
@@ -602,9 +715,9 @@ class MibBrowserApp(App[None]):
 
     def action_help_overlay(self) -> None:
         self.set_status(
-            "Help: drag cells/headers to select · right-click → Copy · "
-            "Ctrl+C copy selection · Ctrl+Shift+C all · Ctrl+A select all · "
-            "G GET · W WALK · C clear · Q quit"
+            "Help: READ-ONLY (no SET) · public Internet blocked · "
+            "allowlist mib_browser.conf · W confirms walk · "
+            "drag/right-click copy · G GET · W WALK · C clear · Q quit"
         )
 
     @on(VerticalSplitHandle.Resized)

@@ -11,9 +11,9 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "snmper" }]
 dependencies = [
-    "textual>=8.0.0",
-    "pysnmp>=7.0.0",
-    "pysmi>=1.0.0",
+    "textual==8.2.8",
+    "pysnmp==7.1.27",
+    "pysmi==2.0.0",
 ]
 
 [project.scripts]

@@ -15,6 +15,58 @@ Footer {
     background: #161b22;
 }
 
+#safety_banner {
+    height: 1;
+    background: #3d1f00;
+    color: #ffb454;
+    text-style: bold;
+    padding: 0 1;
+}
+
+ConfirmWalkScreen {
+    align: center middle;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+#confirm_walk_dialog {
+    width: 72;
+    height: auto;
+    border: tall #d29922;
+    background: #161b22;
+    padding: 1 2;
+}
+
+#confirm_walk_dialog #confirm_title {
+    text-style: bold;
+    color: #ffb454;
+    margin-bottom: 1;
+}
+
+#confirm_walk_dialog #confirm_warn {
+    color: #f85149;
+    margin-bottom: 1;
+}
+
+#confirm_walk_dialog #confirm_host,
+#confirm_walk_dialog #confirm_oid {
+    color: #79c0ff;
+}
+
+#confirm_walk_dialog #confirm_readonly {
+    color: #8b949e;
+    margin-top: 1;
+    margin-bottom: 1;
+}
+
+#confirm_buttons {
+    height: auto;
+    align: right middle;
+}
+
+#confirm_buttons Button {
+    margin-left: 1;
+}
+
 #main {
     height: 1fr;
     min-height: 6;

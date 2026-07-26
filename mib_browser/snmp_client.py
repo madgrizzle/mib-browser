@@ -123,6 +123,7 @@ class SnmpClient:
         retries: int = 1,
         max_results: int = 500,
         use_bulk: bool = True,
+        pace_seconds: float = 0.05,
     ) -> SnmpResult:
         try:
             target = await UdpTransportTarget.create(
@@ -139,6 +140,7 @@ class SnmpClient:
                     target,
                     start_oid,
                     max_results=max_results,
+                    pace_seconds=pace_seconds,
                 )
             else:
                 results = await self._next_walk(
@@ -146,6 +148,7 @@ class SnmpClient:
                     target,
                     start_oid,
                     max_results=max_results,
+                    pace_seconds=pace_seconds,
                 )
 
             if not results:
@@ -169,10 +172,15 @@ class SnmpClient:
         start_oid: str,
         *,
         max_results: int,
+        pace_seconds: float = 0.05,
     ) -> List[SnmpVarBind]:
         results: List[SnmpVarBind] = []
         current = ObjectType(ObjectIdentity(start_oid))
+        first = True
         while len(results) < max_results:
+            if not first and pace_seconds > 0:
+                await asyncio.sleep(pace_seconds)
+            first = False
             error_indication, error_status, error_index, var_binds = await next_cmd(
                 self._engine,
                 community_data,
@@ -205,7 +213,11 @@ class SnmpClient:
             if not _oid_under(oid_str, start_oid) and oid_str != start_oid:
                 break
             results.append(_format_value(vb))
-            current = ObjectType(ObjectIdentity(oid_str))
+            # Prefer numeric OID for the next request when possible
+            try:
+                current = ObjectType(ObjectIdentity(_oid_to_numeric(vb[0])))
+            except Exception:
+                current = ObjectType(ObjectIdentity(oid_str))
         return results
 
     async def _bulk_walk(
@@ -215,10 +227,15 @@ class SnmpClient:
         start_oid: str,
         *,
         max_results: int,
+        pace_seconds: float = 0.05,
     ) -> List[SnmpVarBind]:
         results: List[SnmpVarBind] = []
         current_oid = start_oid
+        first = True
         while len(results) < max_results:
+            if not first and pace_seconds > 0:
+                await asyncio.sleep(pace_seconds)
+            first = False
             error_indication, error_status, error_index, var_binds = await bulk_cmd(
                 self._engine,
                 community_data,
@@ -236,7 +253,7 @@ class SnmpClient:
                 break
             finished = False
             for vb in var_binds:
-                oid_str = str(vb[0])
+                oid_str = _oid_to_numeric(vb[0])
                 if vb[1].__class__.__name__ in {
                     "EndOfMibView",
                     "NoSuchObject",
