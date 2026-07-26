@@ -1,0 +1,36 @@
+EXAMPLE-MIB DEFINITIONS ::= BEGIN
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, Integer32, enterprises
+        FROM SNMPv2-SMI
+    DisplayString
+        FROM SNMPv2-TC;
+
+exampleMIB MODULE-IDENTITY
+    LAST-UPDATED "202601010000Z"
+    ORGANIZATION "snmper demo"
+    CONTACT-INFO "demo@example.local"
+    DESCRIPTION
+        "Example enterprise MIB for the console MIB browser demo."
+    ::= { enterprises 99999 }
+
+exampleObjects OBJECT IDENTIFIER ::= { exampleMIB 1 }
+
+exampleScalar OBJECT-TYPE
+    SYNTAX      DisplayString
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION
+        "A sample scalar string used to demonstrate loading a custom MIB
+         into the console browser."
+    ::= { exampleObjects 1 }
+
+exampleCount OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-write
+    STATUS      current
+    DESCRIPTION
+        "A sample integer counter for demonstration purposes."
+    ::= { exampleObjects 2 }
+
+END

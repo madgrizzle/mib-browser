@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mib-browser"
+version = "1.0.0"
+description = "Console-based SNMP MIB browser with mouse-capable ASCII TUI"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "snmper" }]
+dependencies = [
+    "textual>=8.0.0",
+    "pysnmp>=7.0.0",
+    "pysmi>=1.0.0",
+]
+
+[project.scripts]
+mib-browser = "mib_browser.app:main"
+
+[tool.setuptools.packages.find]
+include = ["mib_browser*"]
+
+[tool.setuptools.package-data]
+mib_browser = ["*.tcss"]
