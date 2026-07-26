@@ -73,7 +73,7 @@ Scalar objects automatically append `.0` for GET.
 
 1. Drop files into the `mibs/` directory, **or**
 2. Press **Ctrl+O** and enter a path to a file or folder, **or**
-3. Enter a module name (e.g. `IF-MIB`) if it can be resolved from configured sources / the public pysnmp MIB repository.
+3. Enter a module name (e.g. `IF-MIB`) if it is already available as a built-in compiled module or can be resolved from **local** MIB directories you have loaded (no remote HTTP fetch).
 
 An example enterprise MIB is included as `mibs/EXAMPLE-MIB.mib`.
 

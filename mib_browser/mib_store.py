@@ -150,9 +150,13 @@ class MibStore:
     def _ensure_compiler(self) -> None:
         if self._compiler_ready:
             return
+        # Local directories only — never fetch MIBs over HTTP(S).
         sources: List[str] = list(self._mib_sources)
-        # Remote fallback for unresolved imports (optional; offline-safe if local present).
-        sources.append("https://mibs.pysnmp.com/asn1/@mib@")
+        if not sources:
+            # No local paths yet; skip compiler setup. Built-in pysnmp
+            # compiled modules still load without a compiler.
+            self._compiler_ready = True
+            return
         try:
             mib_compiler.add_mib_compiler(self._builder, sources=sources)
         except Exception:
